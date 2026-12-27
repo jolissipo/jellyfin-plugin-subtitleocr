@@ -83,7 +83,8 @@ public class PluginConfiguration : BasePluginConfiguration
     public double SpaceGapFactor { get; set; } = 0.25;
 
     /// <summary>Only OCR these subtitle languages (ISO 639, e.g. eng, und). Empty extracts every language.</summary>
-    public string[] Languages { get; set; } = Array.Empty<string>();
+    public string[] Languages { get; set; } = new[] { "pt-PT" };
+    public string OnlyMediaPath { get; set; } = string.Empty;
 
     /// <summary>Per-glyph error budget for loose matching passes.</summary>
     public int MaxWrongPixels { get; set; } = 25;

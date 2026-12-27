@@ -1,11 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
-    <!-- Dev container ships only the net10 runtime; roll the net9.0 test host forward onto it.
+    <!-- Dev container ships only the net10 runtime; roll the net10.0 test host forward onto it.
          CI installs the matching runtime per ABI row, so this is a no-op there. -->
     <RollForward>Major</RollForward>
   </PropertyGroup>

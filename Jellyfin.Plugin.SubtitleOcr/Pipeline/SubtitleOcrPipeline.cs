@@ -132,6 +132,11 @@ public class SubtitleOcrPipeline
             languageCounts[lang] = languageCounts.GetValueOrDefault(lang) + 1;
         }
 
+        streams = streams.FindAll(s => RegionalLanguage.Include(
+            RegionalLanguage.Resolve(s.Language, s.Title), allowedLanguages, coveredLanguages));
+        if (streams.Count == 0)
+            return new SubtitleOcrResult(Array.Empty<WrittenSubtitle>(), streams);
+
         // One pass over the container for every stream at once, rather than a full demux per stream.
         using var extraction = await SubtitleStreamExtractor.ExtractAsync(
             request.FfprobePath,
@@ -156,22 +161,8 @@ public class SubtitleOcrPipeline
             var language = string.IsNullOrEmpty(stream.Language) ? LanguageCodes.Undetermined : stream.Language;
             var normalizedLanguage = LanguageCodes.Normalize(language);
 
-            if (allowedLanguages.Count > 0 && !allowedLanguages.Contains(normalizedLanguage))
-            {
-                _logger.LogDebug("Language {Language} not selected, skipping image stream {Index}", normalizedLanguage, stream.StreamIndex);
-                return;
-            }
-
-            // Skip only on a confident language match: an untagged image track (undetermined) could be a
-            // different language than any existing text subtitle, so convert it rather than risk a gap.
-            if (!string.IsNullOrEmpty(normalizedLanguage) &&
-                coveredLanguages.Contains(normalizedLanguage))
-            {
-                _logger.LogInformation(
-                    "Text subtitle already present for {Language}, skipping image stream {Index}",
-                    normalizedLanguage, stream.StreamIndex);
-                return;
-            }
+            var region = RegionalLanguage.Resolve(language, stream.Title);
+            var fileLanguage = region is "pt-pt" or "pt-br" ? region : normalizedLanguage;
 
             // Identifies the track in Jellyfin: its title, else "Commentary" from the disposition.
             var descriptor = SanitizeTag(stream.Title);
@@ -190,13 +181,13 @@ public class SubtitleOcrPipeline
             {
                 var extension = config.OutputFormat == SubtitleOutputFormat.Ass ? "ass" : "srt";
                 var earlyPath = BuildOutputPath(
-                    mediaPath, normalizedLanguage, titleTag, descriptor, stream.Forced, stream.HearingImpaired,
+                    mediaPath, fileLanguage, titleTag, descriptor, stream.Forced, stream.HearingImpaired,
                     stream.StreamIndex, includeStreamIndex, extension);
 
                 // SDH is only known after recognition, so an existing file may carry a .sdh this cannot
                 // predict. Either name means the work is done.
                 var earlySdhPath = BuildOutputPath(
-                    mediaPath, normalizedLanguage, titleTag, descriptor, stream.Forced, hearingImpaired: true,
+                    mediaPath, fileLanguage, titleTag, descriptor, stream.Forced, hearingImpaired: true,
                     stream.StreamIndex, includeStreamIndex, extension);
 
                 if (File.Exists(earlyPath) || File.Exists(earlySdhPath))
@@ -326,7 +317,7 @@ public class SubtitleOcrPipeline
             }
 
             var srtFilePath = BuildOutputPath(
-                mediaPath, effectiveNormalized, titleTag, descriptor, stream.Forced, hearingImpaired,
+                mediaPath, region is "pt-pt" or "pt-br" ? region : effectiveNormalized, titleTag, descriptor, stream.Forced, hearingImpaired,
                 stream.StreamIndex, includeStreamIndex, useAss ? "ass" : "srt");
             if (File.Exists(srtFilePath) && !config.OverwriteExisting)
             {

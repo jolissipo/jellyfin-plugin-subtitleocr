@@ -49,12 +49,7 @@ public class OcrSubtitlesTask : IScheduledTask
 
     public IEnumerable<TaskTriggerInfo> GetDefaultTriggers()
     {
-        yield return new TaskTriggerInfo
-        {
-            Type = TaskTriggerInfoType.WeeklyTrigger,
-            DayOfWeek = DayOfWeek.Sunday,
-            TimeOfDayTicks = TimeSpan.FromHours(3).Ticks,
-        };
+        yield break; // Explicit opt-in for library-wide schedules.
     }
 
     public async Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
@@ -110,6 +105,7 @@ public class OcrSubtitlesTask : IScheduledTask
         var candidates = new List<Candidate>(items.Count);
         foreach (var item in items)
         {
+            if (!string.IsNullOrWhiteSpace(config.OnlyMediaPath) && item.Path != config.OnlyMediaPath) continue;
             if (string.IsNullOrEmpty(item.Path))
             {
                 noPath++;
@@ -117,7 +113,7 @@ public class OcrSubtitlesTask : IScheduledTask
             }
 
             var fileTicks = item.DateModified.Ticks;
-            if (!force
+            if (!force && string.IsNullOrWhiteSpace(config.OnlyMediaPath)
                 && state.TryGetValue(item.Id, out var record)
                 && record.FileModifiedTicks == fileTicks
                 && nowTicks - record.LastProbedTicks < windowTicks)
@@ -129,7 +125,7 @@ public class OcrSubtitlesTask : IScheduledTask
             IReadOnlySet<string> textLanguages = config.SkipLanguagesWithTextSubtitle
                 ? item.GetMediaStreams()
                     .Where(s => s.Type == MediaStreamType.Subtitle && s.IsTextSubtitleStream && !string.IsNullOrEmpty(s.Language))
-                    .Select(s => LanguageCodes.Normalize(s.Language))
+                    .Select(s => RegionalLanguage.Resolve(s.Language, s.Title))
                     .ToHashSet(StringComparer.Ordinal)
                 : EmptyStringSet;
 

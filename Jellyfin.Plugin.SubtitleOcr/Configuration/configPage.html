@@ -72,10 +72,12 @@
                 </div>
 
                 <div class="inputContainer">
+                    <label for="OnlyMediaPath">Exact media path inside Jellyfin (empty = all movies and episodes)</label>
+                    <input id="OnlyMediaPath" type="text" is="emby-input" />
                     <label class="inputLabel inputLabelUnfocused" for="Languages">Only extract these languages</label>
                     <input id="Languages" name="Languages" type="text" is="emby-input" />
                     <div class="fieldDescription">
-                        Comma-separated ISO 639 codes (e.g. <code>eng, und</code>). Leave blank to extract every
+                        Use pt-PT or pt-BR for explicit regions only, por for all Portuguese. Comma-separated ISO 639 codes (e.g. <code>eng, und</code>). Leave blank to extract every
                         image-based subtitle language. Use <code>und</code> for untagged tracks.
                     </div>
                 </div>
@@ -284,6 +286,7 @@
                     document.querySelector('#FoldForeignDiacritics').checked = config.FoldForeignDiacritics;
                     document.querySelector('#AggressiveOcrFixes').checked = config.AggressiveOcrFixes;
                     document.querySelector('#DetectHearingImpaired').checked = config.DetectHearingImpaired;
+                    document.querySelector('#OnlyMediaPath').value = config.OnlyMediaPath || '';
                     document.querySelector('#Languages').value = (config.Languages || []).join(', ');
                     document.querySelector('#SpaceMinGap').value = config.SpaceMinGap;
                     document.querySelector('#SpaceGapFactor').value = config.SpaceGapFactor;
@@ -326,6 +329,7 @@
                     config.FoldForeignDiacritics = document.querySelector('#FoldForeignDiacritics').checked;
                     config.AggressiveOcrFixes = document.querySelector('#AggressiveOcrFixes').checked;
                     config.DetectHearingImpaired = document.querySelector('#DetectHearingImpaired').checked;
+                    config.OnlyMediaPath = document.querySelector('#OnlyMediaPath').value.trim();
                     config.Languages = document.querySelector('#Languages').value
                         .split(',').map(function (s) { return s.trim(); }).filter(function (s) { return s; });
                     config.SpaceMinGap = parseInt(document.querySelector('#SpaceMinGap').value, 10);
