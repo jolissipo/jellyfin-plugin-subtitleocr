@@ -8,6 +8,14 @@
     "category": "Subtitles",
     "versions": [
       {
+        "version": "12.4.0.3",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/jolissipo/jellyfin-plugin-subtitleocr/main/packages/SubtitleOCR-12.4.0.3.zip",
+        "checksum": "a480055569ce8e27ce5670e8c6f717ba",
+        "timestamp": "2026-12-27T20:41:44Z",
+        "changelog": "Prefer pt-PT, then por, then pt-BR. Preserve regional tags in output filenames and the extraction log."
+      },
+      {
         "version": "12.4.0.2",
         "targetAbi": "12.4.0.0",
         "sourceUrl": "https://raw.githubusercontent.com/jolissipo/jellyfin-plugin-subtitleocr/main/packages/SubtitleOCR-12.4.0.2.zip",

@@ -8,6 +8,7 @@ public static class RegionalLanguage
     public static string Resolve(string? language, string? title)
     {
         var tag = LanguageCodes.Normalize(language?.Replace('_','-'));
+        if (tag is "pob" or "ptbr") tag = "pt-br";
         if (tag is not ("por" or "pt-pt" or "pt-br" or "por-pt" or "por-br" or "und")) return tag;
         bool Match(string pattern) => Regex.IsMatch(title ?? "", pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         var pt = tag is "pt-pt" or "por-pt" || Match(@"\b(Portugal|pt[-_ ]pt|European Portuguese|Português Europeu)\b");
@@ -17,11 +18,24 @@ public static class RegionalLanguage
         return pt ? "pt-pt" : "pt-br";
     }
 
-    public static bool UseFallback(bool enabled, IReadOnlySet<string> allowed,
-        IReadOnlySet<string> covered, IEnumerable<string> regions)
-        => enabled && allowed.Contains("pt-pt") && !allowed.Contains("por")
-            && !covered.Contains("pt-pt") && !covered.Contains("por")
-            && !regions.Contains("pt-pt");
+    public static string? Fallback(bool generic, bool brazil, IReadOnlySet<string> allowed,
+        IReadOnlySet<string> covered, IEnumerable<string> candidates)
+    {
+        var regions = candidates.ToHashSet(StringComparer.Ordinal);
+        if (!allowed.Contains("pt-pt") || allowed.Contains("por") || allowed.Contains("pt-br")
+            || covered.Contains("pt-pt") || regions.Contains("pt-pt")) return null;
+        if (generic && covered.Contains("por")) return null;
+        if (generic && regions.Contains("por")) return "por";
+        if (brazil && !covered.Contains("pt-br") && regions.Contains("pt-br")) return "pt-br";
+        return null;
+    }
+
+    public static string FileCode(string region, string language) => region switch
+    {
+        "pt-pt" => "pt-PT",
+        "pt-br" => "pt-BR",
+        _ => language
+    };
 
     public static bool Include(string region, IReadOnlySet<string> allowed, IReadOnlySet<string> covered)
     {

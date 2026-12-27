@@ -1,7 +1,7 @@
 ---
 name: "Subtitle OCR"
 guid: "b7a9c2e4-5d31-4f8a-9c06-3e2d1a8b4f70"
-version: "12.4.0.2"
+version: "12.4.0.3"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 overview: "OCR image-based DVD and Blu-ray subtitles to SRT or ASS"
@@ -19,4 +19,4 @@ artifacts:
   - "Jellyfin.Plugin.SubtitleOcr.dll"
   - "SubtitleOcr.Core.dll"
   - "WeCantSpell.Hunspell.dll"
-changelog: "Optional por fallback for pt-PT. Log selected streams separately from detected streams."
+changelog: "Prefer pt-PT, then por, then pt-BR. Keep explicit regional labels."

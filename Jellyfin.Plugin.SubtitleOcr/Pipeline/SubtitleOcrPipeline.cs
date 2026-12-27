@@ -132,14 +132,14 @@ public class SubtitleOcrPipeline
             languageCounts[lang] = languageCounts.GetValueOrDefault(lang) + 1;
         }
 
-        var fallback = RegionalLanguage.UseFallback(config.FallbackToPor, allowedLanguages,
+        var fallback = RegionalLanguage.Fallback(config.FallbackToPor, config.FallbackToBrazil, allowedLanguages,
             coveredLanguages, streams.Select(s => RegionalLanguage.Resolve(s.Language, s.Title)));
         streams = streams.FindAll(s =>
         {
             var key = RegionalLanguage.Resolve(s.Language, s.Title);
-            if (fallback && key == "por")
+            if (key == fallback)
             {
-                _logger.LogInformation("pt-PT fallback to por: stream {Index} of {Path}", s.StreamIndex, mediaPath);
+                _logger.LogInformation("pt-PT fallback to {Region}: stream {Index} of {Path}", fallback, s.StreamIndex, mediaPath);
                 return true;
             }
             return RegionalLanguage.Include(key, allowedLanguages, coveredLanguages);
@@ -174,7 +174,7 @@ public class SubtitleOcrPipeline
             var normalizedLanguage = LanguageCodes.Normalize(language);
 
             var region = RegionalLanguage.Resolve(language, stream.Title);
-            var fileLanguage = region is "pt-pt" or "pt-br" ? region : normalizedLanguage;
+            var fileLanguage = RegionalLanguage.FileCode(region, normalizedLanguage);
 
             // Identifies the track in Jellyfin: its title, else "Commentary" from the disposition.
             var descriptor = SanitizeTag(stream.Title);
@@ -329,7 +329,7 @@ public class SubtitleOcrPipeline
             }
 
             var srtFilePath = BuildOutputPath(
-                mediaPath, region is "pt-pt" or "pt-br" ? region : effectiveNormalized, titleTag, descriptor, stream.Forced, hearingImpaired,
+                mediaPath, RegionalLanguage.FileCode(region, effectiveNormalized), titleTag, descriptor, stream.Forced, hearingImpaired,
                 stream.StreamIndex, includeStreamIndex, useAss ? "ass" : "srt");
             if (File.Exists(srtFilePath) && !config.OverwriteExisting)
             {
@@ -413,7 +413,7 @@ public class SubtitleOcrPipeline
             await File.WriteAllTextAsync(srtFilePath, content, cancellationToken).ConfigureAwait(false);
             lock (writtenSubtitles)
             {
-                writtenSubtitles.Add(new WrittenSubtitle(srtFilePath, effectiveNormalized, events.Count));
+                writtenSubtitles.Add(new WrittenSubtitle(srtFilePath, RegionalLanguage.FileCode(region, effectiveNormalized), events.Count));
             }
 
             _logger.LogInformation(

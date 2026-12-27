@@ -37,8 +37,8 @@ public class PortugueseFallbackTests
     {
         var regions = images.Split(',');
         var covered = text.Split(',').ToHashSet();
-        var use = RegionalLanguage.UseFallback(enabled,new HashSet<string>{"pt-pt"},covered,regions);
-        Assert.Equal(expected, use && regions.Contains("por"));
+        var use = RegionalLanguage.Fallback(enabled,false,new HashSet<string>{"pt-pt"},covered,regions);
+        Assert.Equal(expected, use == "por");
     }
 
     [Fact]
@@ -48,9 +48,34 @@ public class PortugueseFallbackTests
             .Split(' ').Select((x,i) => (Index:i+3, Region: RegionalLanguage.Resolve(x,null))).ToList();
         var wanted = new HashSet<string>{"pt-pt"};
         var covered = new HashSet<string>();
-        var fallback = RegionalLanguage.UseFallback(true,wanted,covered,streams.Select(s=>s.Region));
-        Assert.Equal(21,Assert.Single(streams.Where(s => (fallback && s.Region=="por") ||
-            RegionalLanguage.Include(s.Region,wanted,covered))).Index);
+        var fallback = RegionalLanguage.Fallback(true,true,wanted,covered,streams.Select(s=>s.Region));
+        Assert.Equal(21,Assert.Single(streams,s => s.Region == fallback ||
+            RegionalLanguage.Include(s.Region,wanted,covered)).Index);
         Assert.Equal("und",RegionalLanguage.Resolve("pt-PT","Portuguese (Brazil)"));
     }
+
+    [Theory]
+    [InlineData("pt-pt,por,pt-br", "", null)]
+    [InlineData("pt-br,por", "", "por")]
+    [InlineData("pt-br", "", "pt-br")]
+    [InlineData("pt-br", "pt-br", null)]
+    [InlineData("pt-br", "por", null)]
+    [InlineData("pt-br", "pt-pt", null)]
+    [InlineData("pt-br,por", "pt-br", "por")]
+    [InlineData("eng,und", "", null)]
+    public void Priority(string images, string text, string? expected)
+    {
+        var wanted = new HashSet<string>{"pt-pt"};
+        Assert.Equal(expected, RegionalLanguage.Fallback(true, true, wanted, text.Split(',').ToHashSet(), images.Split(',')));
+    }
+
+    [Theory]
+    [InlineData("por","Portuguese (Brazil)","pt-BR")]
+    [InlineData("por","Portuguese (Portugal)","pt-PT")]
+    [InlineData("por",null,"por")]
+    [InlineData("pt_br",null,"pt-BR")]
+    [InlineData("pob",null,"pt-BR")]
+    [InlineData("pt-PT",null,"pt-PT")]
+    public void OutputName(string tag, string? title, string expected) =>
+        Assert.Equal(expected,RegionalLanguage.FileCode(RegionalLanguage.Resolve(tag,title), LanguageCodes.Normalize(tag)));
 }

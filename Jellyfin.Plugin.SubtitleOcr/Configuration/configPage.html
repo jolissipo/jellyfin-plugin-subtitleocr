@@ -81,6 +81,13 @@
                         </label>
                         <div class="fieldDescription">Only for pt-PT. Unspecified Portuguese may be Brazilian. Files keep the por tag.</div>
                     </div>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="FallbackToBrazil" type="checkbox" is="emby-checkbox" />
+                            <span>Use pt-BR as the last fallback for pt-PT</span>
+                        </label>
+                        <div class="fieldDescription">Prefer pt-PT, then por if enabled, then pt-BR. Brazilian subtitles keep the pt-BR tag.</div>
+                    </div>
                     <label class="inputLabel inputLabelUnfocused" for="Languages">Only extract these languages</label>
                     <input id="Languages" name="Languages" type="text" is="emby-input" />
                     <div class="fieldDescription">
@@ -293,6 +300,7 @@
                     document.querySelector('#FoldForeignDiacritics').checked = config.FoldForeignDiacritics;
                     document.querySelector('#AggressiveOcrFixes').checked = config.AggressiveOcrFixes;
                     document.querySelector('#DetectHearingImpaired').checked = config.DetectHearingImpaired;
+                    document.querySelector('#FallbackToBrazil').checked = config.FallbackToBrazil !== false;
                     document.querySelector('#FallbackToPor').checked = config.FallbackToPor !== false;
                     document.querySelector('#OnlyMediaPath').value = config.OnlyMediaPath || '';
                     document.querySelector('#Languages').value = (config.Languages || []).join(', ');
@@ -337,6 +345,7 @@
                     config.FoldForeignDiacritics = document.querySelector('#FoldForeignDiacritics').checked;
                     config.AggressiveOcrFixes = document.querySelector('#AggressiveOcrFixes').checked;
                     config.DetectHearingImpaired = document.querySelector('#DetectHearingImpaired').checked;
+                    config.FallbackToBrazil = document.querySelector('#FallbackToBrazil').checked;
                     config.FallbackToPor = document.querySelector('#FallbackToPor').checked;
                     config.OnlyMediaPath = document.querySelector('#OnlyMediaPath').value.trim();
                     config.Languages = document.querySelector('#Languages').value
