@@ -6,6 +6,8 @@ namespace Jellyfin.Plugin.SubtitleOcr.ScheduledTasks;
 /// <summary>One item's last probe: the file's modified time, when we probed, and whether it had image subs.</summary>
 public sealed class ScanRecord
 {
+    public string Selection { get; set; } = string.Empty;
+
     public long FileModifiedTicks { get; set; }
 
     public long LastProbedTicks { get; set; }

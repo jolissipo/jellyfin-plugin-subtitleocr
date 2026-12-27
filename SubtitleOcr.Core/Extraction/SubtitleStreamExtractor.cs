@@ -1,22 +1,11 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Text;
+
 
 namespace SubtitleOcr.Core.Extraction;
 
-/// <summary>
-/// Pulls every image-based subtitle stream out of a file in one pass over the container: ffprobe indexes the
-/// packets (stream, timestamp, duration, size) and ffmpeg copies the payloads out raw, one file per stream.
-///
-/// The alternative, ffprobe -show_data per stream, hands back the same bytes as an xxd hex dump: 4x the size,
-/// and one full demux of the file for every stream. A seven-track Blu-ray costs 1.5GB of ASCII and seven
-/// sweeps that way, against 322MB and one sweep here.
-///
-/// Payloads land in <c>tempFolder</c> rather than memory: a stream is read and sliced only when its turn
-/// comes, so peak memory follows how many streams are recognized at once, not how many the file has. The
-/// caller passes a real one (the host's temp folder), since the system default is often RAM-backed and a
-/// Blu-ray's tracks run to hundreds of megabytes.
-/// </summary>
+/// <summary>FFmpeg maps each selected subtitle to raw data and a shared packet timing index.
+/// Only one full input pass is needed. Older builds without framecrc use the legacy index.</summary>
 public sealed class SubtitleStreamExtractor : IDisposable
 {
     private readonly string _directory;
@@ -47,21 +36,65 @@ public sealed class SubtitleStreamExtractor : IDisposable
             return new SubtitleStreamExtractor(directory, new Dictionary<int, List<PacketRecord>>());
         }
 
-        // One -map per stream against one input: ffmpeg reads the container once and demuxes them together.
-        // The maps come from the caller, so the copy does not wait on the index; both read the file at once.
-        var arguments = new StringBuilder($"-v error -nostdin -i \"{mediaPath}\"");
-        foreach (var streamIndex in streamIndexes)
+        try
         {
-            arguments.Append(CultureInfo.InvariantCulture, $" -map 0:{streamIndex} -c copy -f data \"{PayloadPath(directory, streamIndex)}\"");
+            var args = new List<string> { "-v", "error", "-nostdin", "-y", "-copyts", "-i", mediaPath };
+            foreach (var n in streamIndexes)
+            {
+                args.AddRange(["-map", $"0:{n}", "-c", "copy", "-f", "data", PayloadPath(directory, n)]);
+            }
+
+            var combined = new List<string>(args);
+            foreach (var n in streamIndexes) combined.AddRange(["-map", $"0:{n}"]);
+            combined.AddRange(["-c", "copy", "-f", "framecrc", "pipe:1"]);
+            Dictionary<int, List<PacketRecord>> index;
+            try
+            {
+                var raw = await RunAsync(ffmpegPath, combined, cancellationToken).ConfigureAwait(false);
+                index = ParseFrameIndex(raw, streamIndexes);
+            }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("framecrc", StringComparison.OrdinalIgnoreCase))
+            {
+                await RunAsync(ffmpegPath, args, cancellationToken).ConfigureAwait(false);
+                index = await ReadIndexAsync(ffprobePath, mediaPath, streamIndexes, cancellationToken).ConfigureAwait(false);
+            }
+            return new SubtitleStreamExtractor(directory, index);
         }
+        catch
+        {
+            try { Directory.Delete(directory, true); } catch (IOException) { }
+            throw;
+        }
+    }
 
-        arguments.Append(" -y");
-
-        var indexTask = ReadIndexAsync(ffprobePath, mediaPath, streamIndexes, cancellationToken);
-        var copyTask = RunAsync(ffmpegPath, arguments.ToString(), cancellationToken);
-        await Task.WhenAll(indexTask, copyTask).ConfigureAwait(false);
-
-        return new SubtitleStreamExtractor(directory, await indexTask.ConfigureAwait(false));
+    private static Dictionary<int, List<PacketRecord>> ParseFrameIndex(string text, IReadOnlyList<int> streamIndexes)
+    {
+        var index = new Dictionary<int, List<PacketRecord>>();
+        var units = new Dictionary<int, double>();
+        using var lines = new StringReader(text);
+        while (lines.ReadLine() is { } line)
+        {
+            if (line.StartsWith("#tb ", StringComparison.Ordinal))
+            {
+                var parts = line[4..].Split(':','/');
+                if (parts.Length != 3) throw new InvalidDataException("Invalid FFmpeg time base");
+                units[int.Parse(parts[0], CultureInfo.InvariantCulture)] =
+                    double.Parse(parts[1], CultureInfo.InvariantCulture) / double.Parse(parts[2], CultureInfo.InvariantCulture);
+                continue;
+            }
+            if (line.Length == 0 || line[0] == '#') continue;
+            var fields = line.Split(',');
+            if (fields.Length < 6) throw new InvalidDataException("Invalid FFmpeg packet header");
+            int slot = int.Parse(fields[0], CultureInfo.InvariantCulture);
+            int key = streamIndexes[slot];
+            long pts = long.Parse(fields[2], CultureInfo.InvariantCulture);
+            long duration = long.Parse(fields[3], CultureInfo.InvariantCulture);
+            int size = int.Parse(fields[4], CultureInfo.InvariantCulture);
+            if (!index.TryGetValue(key, out var list)) index[key] = list = new();
+            list.Add(new PacketRecord(TimeSpan.FromSeconds(pts * units[slot]),
+                duration > 0 ? TimeSpan.FromSeconds(duration * units[slot]) : null, size));
+        }
+        return index;
     }
 
     /// <summary>The stream's packets, sliced out of its payload by the indexed sizes.</summary>
@@ -72,25 +105,16 @@ public sealed class SubtitleStreamExtractor : IDisposable
             return new List<SubtitlePacket>();
         }
 
-        var bytes = File.ReadAllBytes(PayloadPath(_directory, streamIndex));
+        using var file = File.OpenRead(PayloadPath(_directory, streamIndex));
+        if (file.Length != records.Sum(x => (long)x.Size))
+            throw new InvalidDataException("Subtitle payload and timing index have different sizes");
         var packets = new List<SubtitlePacket>(records.Count);
-        var offset = 0;
         foreach (var record in records)
         {
-            if (offset + record.Size > bytes.Length)
-            {
-                break;
-            }
-
-            packets.Add(new SubtitlePacket
-            {
-                Data = bytes.AsSpan(offset, record.Size).ToArray(),
-                Pts = record.Pts,
-                Duration = record.Duration,
-            });
-            offset += record.Size;
+            var data = new byte[record.Size];
+            file.ReadExactly(data);
+            packets.Add(new SubtitlePacket { Data = data, Pts = record.Pts, Duration = record.Duration });
         }
-
         return packets;
     }
 
@@ -119,7 +143,7 @@ public sealed class SubtitleStreamExtractor : IDisposable
         var wanted = new HashSet<int>(streamIndexes);
         var csv = await RunAsync(
             ffprobePath,
-            $"-v error -select_streams s -show_entries packet=stream_index,pts_time,duration_time,size -of csv=p=0 \"{mediaPath}\"",
+            ["-v","error","-select_streams","s","-show_entries","packet=stream_index,pts_time,duration_time,size","-of","csv=p=0",mediaPath],
             cancellationToken).ConfigureAwait(false);
 
         var index = new Dictionary<int, List<PacketRecord>>();
@@ -151,14 +175,14 @@ public sealed class SubtitleStreamExtractor : IDisposable
             ? TimeSpan.FromSeconds(seconds)
             : null;
 
-    private static async Task<string> RunAsync(string fileName, string arguments, CancellationToken cancellationToken)
+    private static async Task<string> RunAsync(string fileName, IEnumerable<string> arguments, CancellationToken cancellationToken)
     {
         using var process = new Process
         {
             StartInfo = new ProcessStartInfo
             {
                 FileName = fileName,
-                Arguments = arguments,
+
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
@@ -166,7 +190,12 @@ public sealed class SubtitleStreamExtractor : IDisposable
             },
         };
 
+        foreach (var arg in arguments) process.StartInfo.ArgumentList.Add(arg);
         process.Start();
+        using var stop = cancellationToken.Register(() =>
+        {
+            try { if (!process.HasExited) process.Kill(); } catch (InvalidOperationException) { }
+        });
 
         // Drain both pipes concurrently: awaiting one while the other fills its buffer deadlocks the child.
         var stdout = process.StandardOutput.ReadToEndAsync(cancellationToken);

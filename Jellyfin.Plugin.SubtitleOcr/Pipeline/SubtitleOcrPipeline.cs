@@ -79,6 +79,9 @@ public class SubtitleOcrPipeline
         var protectedWords = request.ProtectedWords;
         var progress = request.Progress;
 
+        var source = new FileInfo(mediaPath);
+        var originalSize = source.Length;
+        var originalTime = source.LastWriteTimeUtc;
         var reader = new FfprobeSubtitleReader(request.FfprobePath);
         var header = await reader.ReadHeaderAsync(mediaPath, cancellationToken).ConfigureAwait(false);
         var streams = header.Streams;
@@ -92,11 +95,6 @@ public class SubtitleOcrPipeline
         // allocation-free singleton) when the option is off, so Contains is always false.
         IReadOnlySet<string> coveredLanguages = config.SkipLanguagesWithTextSubtitle && textSubtitleLanguages.Count > 0
             ? textSubtitleLanguages.Select(LanguageCodes.Normalize).ToHashSet(StringComparer.Ordinal)
-            : FrozenSet<string>.Empty;
-
-        // Allowlist: OCR only the selected languages (normalized). Empty means extract all.
-        IReadOnlySet<string> allowedLanguages = config.Languages is { Length: > 0 }
-            ? config.Languages.Select(LanguageCodes.Normalize).ToHashSet(StringComparer.Ordinal)
             : FrozenSet<string>.Empty;
 
         // Protect proper nouns from spell-correction: the item's metadata words plus the file's own tags
@@ -128,27 +126,75 @@ public class SubtitleOcrPipeline
         var languageCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var s in streams)
         {
-            var lang = LanguageCodes.Normalize(string.IsNullOrEmpty(s.Language) ? LanguageCodes.Undetermined : s.Language);
+            var lang = RegionalLanguage.Base(RegionalLanguage.Resolve(s.Language, s.Title));
             languageCounts[lang] = languageCounts.GetValueOrDefault(lang) + 1;
         }
 
-        var fallback = RegionalLanguage.Fallback(config.FallbackToPor, config.FallbackToBrazil, allowedLanguages,
-            coveredLanguages, streams.Select(s => RegionalLanguage.Resolve(s.Language, s.Title)));
-        streams = streams.FindAll(s =>
-        {
-            var key = RegionalLanguage.Resolve(s.Language, s.Title);
-            if (key == fallback)
-            {
-                _logger.LogInformation("pt-PT fallback to {Region}: stream {Index} of {Path}", fallback, s.StreamIndex, mediaPath);
-                return true;
-            }
-            return RegionalLanguage.Include(key, allowedLanguages, coveredLanguages);
-        });
+        if (config.SkipForcedOnly) streams = streams.FindAll(s => !s.Forced);
+        var selected = RegionalLanguage.Select(config.Rules(), coveredLanguages,
+            streams.Select(s => RegionalLanguage.Resolve(s.Language, s.Title)));
+        streams = streams.FindAll(s => selected.Contains(RegionalLanguage.Resolve(s.Language, s.Title)));
+        _logger.LogInformation("Subtitle OCR priorities {Rules} selected {Selected}", config.Rules(), string.Join(", ", selected));
         _logger.LogInformation("Image subtitles: {Found} detected, {Selected} selected for {Path}",
             header.Streams.Count, streams.Count, mediaPath);
         if (streams.Count == 0)
             return new SubtitleOcrResult(Array.Empty<WrittenSubtitle>(), header.Streams);
 
+        var outputMediaPath = OutputMediaPath(mediaPath, request.InternalDirectory, config.OutputLocation);
+        bool Replace(string path) => titleTag.Length > 0 && (config.OverwriteExisting || request.ReprocessPaths.Contains(path));
+        static string Descriptor(ImageSubtitleStream stream)
+        {
+            var title = SanitizeTag(stream.Title);
+            return title.Length == 0 && stream.Commentary ? "Commentary" : title;
+        }
+
+        bool AlreadyWritten(ImageSubtitleStream stream)
+        {
+            var language = string.IsNullOrEmpty(stream.Language) ? LanguageCodes.Undetermined : stream.Language;
+            var normalizedLanguage = RegionalLanguage.Base(RegionalLanguage.Resolve(language, stream.Title));
+
+            var region = RegionalLanguage.Resolve(language, stream.Title);
+            var fileLanguage = RegionalLanguage.FileCode(region, normalizedLanguage);
+
+            var descriptor = Descriptor(stream);
+            var includeStreamIndex = languageCounts[normalizedLanguage] > 1;
+
+            // A tagged track's file name is known now (unless Auto defers the extension), so skip early
+            // (before OCR) if it already exists. Undetermined language and Auto format both depend on the OCR
+            // text below, so their existence check waits until after recognition.
+            var isUndetermined = normalizedLanguage == LanguageCodes.Undetermined;
+            if (!isUndetermined && config.OutputFormat != SubtitleOutputFormat.Auto && !config.OverwriteExisting)
+            {
+                var extension = config.OutputFormat == SubtitleOutputFormat.Ass ? "ass" : "srt";
+                var earlyPath = BuildOutputPath(
+                    outputMediaPath, fileLanguage, titleTag, descriptor, stream.Forced, stream.HearingImpaired,
+                    stream.StreamIndex, includeStreamIndex, extension);
+
+                // SDH is only known after recognition, so an existing file may carry a .sdh this cannot
+                // predict. Either name means the work is done.
+                var earlySdhPath = BuildOutputPath(
+                    outputMediaPath, fileLanguage, titleTag, descriptor, stream.Forced, hearingImpaired: true,
+                    stream.StreamIndex, includeStreamIndex, extension);
+
+                if ((File.Exists(earlyPath) && !Replace(earlyPath)) || (File.Exists(earlySdhPath) && !Replace(earlySdhPath)))
+                {
+                    _logger.LogDebug("Subtitle file exists, skipping: {Path}", earlyPath);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        streams.RemoveAll(AlreadyWritten);
+        if (streams.Count == 0)
+        {
+            _logger.LogInformation("Subtitle OCR outputs already exist, skipping demux for {Path}", mediaPath);
+            return new SubtitleOcrResult(Array.Empty<WrittenSubtitle>(), header.Streams);
+        }
+
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        _logger.LogInformation("Subtitle OCR extracting {Count} tracks to prepare output in {Directory}", streams.Count, Path.GetDirectoryName(outputMediaPath));
         // One pass over the container for every stream at once, rather than a full demux per stream.
         using var extraction = await SubtitleStreamExtractor.ExtractAsync(
             request.FfprobePath,
@@ -158,6 +204,8 @@ public class SubtitleOcrPipeline
             streams.ConvertAll(s => s.StreamIndex),
             cancellationToken).ConfigureAwait(false);
 
+        _logger.LogInformation("Subtitle OCR demux completed in {Seconds:F1}s", timer.Elapsed.TotalSeconds);
+        timer.Restart();
         // Streams run concurrently: recognition of one overlaps the slicing of another. The image loop
         // inside splits the remaining budget, so a single-stream file still uses every core.
         var streamDegree = Math.Min(streams.Count, ParallelismOf(config));
@@ -170,45 +218,11 @@ public class SubtitleOcrPipeline
             async (si, streamToken) =>
         {
             var stream = streams[si];
-            var language = string.IsNullOrEmpty(stream.Language) ? LanguageCodes.Undetermined : stream.Language;
-            var normalizedLanguage = LanguageCodes.Normalize(language);
-
-            var region = RegionalLanguage.Resolve(language, stream.Title);
-            var fileLanguage = RegionalLanguage.FileCode(region, normalizedLanguage);
-
-            // Identifies the track in Jellyfin: its title, else "Commentary" from the disposition.
-            var descriptor = SanitizeTag(stream.Title);
-            if (descriptor.Length == 0 && stream.Commentary)
-            {
-                descriptor = "Commentary";
-            }
-
+            var region = RegionalLanguage.Resolve(stream.Language, stream.Title);
+            var normalizedLanguage = RegionalLanguage.Base(region);
+            var descriptor = Descriptor(stream);
             var includeStreamIndex = languageCounts[normalizedLanguage] > 1;
-
-            // A tagged track's file name is known now (unless Auto defers the extension), so skip early
-            // (before OCR) if it already exists. Undetermined language and Auto format both depend on the OCR
-            // text below, so their existence check waits until after recognition.
             var isUndetermined = normalizedLanguage == LanguageCodes.Undetermined;
-            if (!isUndetermined && config.OutputFormat != SubtitleOutputFormat.Auto && !config.OverwriteExisting)
-            {
-                var extension = config.OutputFormat == SubtitleOutputFormat.Ass ? "ass" : "srt";
-                var earlyPath = BuildOutputPath(
-                    mediaPath, fileLanguage, titleTag, descriptor, stream.Forced, stream.HearingImpaired,
-                    stream.StreamIndex, includeStreamIndex, extension);
-
-                // SDH is only known after recognition, so an existing file may carry a .sdh this cannot
-                // predict. Either name means the work is done.
-                var earlySdhPath = BuildOutputPath(
-                    mediaPath, fileLanguage, titleTag, descriptor, stream.Forced, hearingImpaired: true,
-                    stream.StreamIndex, includeStreamIndex, extension);
-
-                if (File.Exists(earlyPath) || File.Exists(earlySdhPath))
-                {
-                    _logger.LogDebug("Subtitle file exists, skipping: {Path}", earlyPath);
-                    return;
-                }
-            }
-
             var engine = new NOcrEngine(GetDatabase(config, normalizedLanguage, nOcrFolder), options);
 
             var packets = extraction.Read(stream.StreamIndex);
@@ -329,9 +343,9 @@ public class SubtitleOcrPipeline
             }
 
             var srtFilePath = BuildOutputPath(
-                mediaPath, RegionalLanguage.FileCode(region, effectiveNormalized), titleTag, descriptor, stream.Forced, hearingImpaired,
+                outputMediaPath, RegionalLanguage.FileCode(region, effectiveNormalized), titleTag, descriptor, stream.Forced, hearingImpaired,
                 stream.StreamIndex, includeStreamIndex, useAss ? "ass" : "srt");
-            if (File.Exists(srtFilePath) && !config.OverwriteExisting)
+            if (File.Exists(srtFilePath) && !Replace(srtFilePath))
             {
                 _logger.LogDebug("SRT file exists, skipping: {Path}", srtFilePath);
                 return;
@@ -343,10 +357,6 @@ public class SubtitleOcrPipeline
                 _logger.LogWarning(
                     "Stream {Index} of {Path}: {Dropped} of {Total} events dropped (over {Ratio:P0}); discarding SRT",
                     stream.StreamIndex, mediaPath, dropped, totalEvents, config.MaxDroppedRatio);
-                if (File.Exists(srtFilePath))
-                {
-                    File.Delete(srtFilePath);
-                }
 
                 return;
             }
@@ -389,10 +399,6 @@ public class SubtitleOcrPipeline
                 _logger.LogWarning(
                     "Stream {Index} of {Path}: {Ratio:P1} of the text is unreadable (over {Max:P0}); discarding. No usable database for {Language}",
                     stream.StreamIndex, mediaPath, (double)placeholders / textLength, config.MaxPlaceholderRatio, effectiveNormalized);
-                if (File.Exists(srtFilePath))
-                {
-                    File.Delete(srtFilePath);
-                }
 
                 return;
             }
@@ -410,7 +416,21 @@ public class SubtitleOcrPipeline
             SrtWriter.CoalesceDuplicates(events);
             SrtWriter.NormalizeTimings(events);
             var content = useAss ? AssWriter.Serialize(events) : SrtWriter.Serialize(events);
-            await File.WriteAllTextAsync(srtFilePath, content, cancellationToken).ConfigureAwait(false);
+            var current = new FileInfo(mediaPath);
+            if (current.Length != originalSize || current.LastWriteTimeUtc != originalTime)
+                throw new IOException("Media changed during OCR. Discarding unfinished result.");
+            var temp = Path.Combine(Path.GetDirectoryName(srtFilePath)!, Path.GetRandomFileName());
+            try
+            {
+                await File.WriteAllTextAsync(temp, content, streamToken).ConfigureAwait(false);
+                streamToken.ThrowIfCancellationRequested();
+                File.Move(temp, srtFilePath, Replace(srtFilePath));
+            }
+            finally
+            {
+                File.Delete(temp);
+            }
+            _logger.LogInformation("Subtitle OCR recognition and corrections after demux: {Seconds:F1}s", timer.Elapsed.TotalSeconds);
             lock (writtenSubtitles)
             {
                 writtenSubtitles.Add(new WrittenSubtitle(srtFilePath, RegionalLanguage.FileCode(region, effectiveNormalized), events.Count));
@@ -424,6 +444,33 @@ public class SubtitleOcrPipeline
 
         progress?.Report(1.0);
         return new SubtitleOcrResult(writtenSubtitles, header.Streams) { PositionedSubtitles = positioned };
+    }
+
+    private string OutputMediaPath(string source, string metadata, string mode)
+    {
+        static void Check(string directory)
+        {
+            using var probe = new FileStream(Path.Combine(directory, Path.GetRandomFileName()),
+                FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+            probe.WriteByte(0);
+        }
+
+        if (mode != "Internal")
+        {
+            try
+            {
+                Check(Path.GetDirectoryName(source)!);
+                return source;
+            }
+            catch (Exception ex) when (mode == "Auto" && ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogInformation("Subtitle OCR using Jellyfin metadata instead of media folder: {Reason}", ex.Message);
+            }
+        }
+
+        Directory.CreateDirectory(metadata);
+        Check(metadata);
+        return Path.Combine(metadata, Path.GetFileName(source));
     }
 
     /// <summary>Loads and caches the Hunspell corrector for a language from a drop-in {language}.dic, downloading
@@ -791,6 +838,8 @@ public sealed class NullProgress : IProgress<double>
 /// <summary>Inputs for processing one media file. Optional collections/progress default to empty/no-op.</summary>
 public sealed record SubtitleOcrRequest
 {
+    public required string InternalDirectory { get; init; }
+    public IReadOnlySet<string> ReprocessPaths { get; init; } = FrozenSet<string>.Empty;
     public required string MediaPath { get; init; }
 
     public required string FfprobePath { get; init; }

@@ -2,11 +2,19 @@
   {
     "guid": "b7a9c2e4-5d31-4f8a-9c06-3e2d1a8b4f70",
     "name": "Subtitle OCR",
-    "description": "Regional edition for Jellyfin 12.4. Select pt-PT or pt-BR and an exact movie path before running OCR image-based subtitles.",
+    "description": "Jellyfin 12.4. Convert PGS and VobSub to SRT or ASS. Supports read-only libraries, ordered language preferences and optional automatic processing.",
     "overview": "OCR image-based DVD and Blu-ray subtitles to SRT or ASS",
     "owner": "jolissipo",
     "category": "Subtitles",
     "versions": [
+      {
+        "version": "12.4.0.4",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/jolissipo/jellyfin-plugin-subtitleocr/main/packages/SubtitleOCR-12.4.0.4.zip",
+        "checksum": "29c484e5cfd91c0e9bcd65f06588d251",
+        "timestamp": "2026-12-27T21:02:35Z",
+        "changelog": "Read-only library support via Jellyfin metadata, single-pass FFmpeg extraction, language priority chains, opt-in automatic queue, preflight checks and atomic subtitle replacement."
+      },
       {
         "version": "12.4.0.3",
         "targetAbi": "12.4.0.0",

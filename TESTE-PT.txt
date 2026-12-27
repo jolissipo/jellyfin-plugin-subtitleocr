@@ -1,11 +1,8 @@
-Subtitle OCR 12.4.0.3 — versão experimental para Jellyfin Server 12.4
-Adaptação de IDisposable/jellyfin-plugin-subtitleocr v10.11.4.0. Mantém o identificador original. Não instales em paralelo com outra versão do Subtitle OCR.
-1. Com o servidor parado, copia a pasta SubtitleOCR para a pasta plugins do volume de dados do Jellyfin. Mantém as três DLL juntas. Inicia o servidor.
-2. Em Plugins > Subtitle OCR, preenche Exact media path com o caminho completo do MKV tal como aparece no Jellyfin dentro do contentor. Se ficar vazio, a tarefa pesquisa toda a biblioteca.
-3. Escolhe SRT e pt-PT. Guarda e volta a abrir para confirmar o caminho antes de iniciar. Usa a tarefa OCR image-based subtitles em Tarefas agendadas. Não uses Reprocess all. A pesquisa inicial não tem horário predefinido.
-4. Confirma o registo de extrações e a nova legenda .srt junto ao filme. O servidor precisa de permissão de escrita na pasta. Seleciona o SRT na TV e confirma HEVC (direct) e o indicador HDR10+.
-
-Com o filtro pt-PT e as duas opções de fallback ativas, a prioridade é pt-PT → por → pt-BR. Se já houver texto no idioma escolhido e a opção de ignorar idiomas com texto estiver ativa, não se procura uma variante inferior. As pistas sem região mantêm por. O nome do ficheiro e o registo de extrações indicam pt-PT ou pt-BR apenas se a região estiver identificada. Os dois fallbacks podem ser desativados em separado. O OCR pode conter erros.
-
-Para reverter, para o servidor, retira a pasta instalada e volta a iniciar. As legendas criadas ficam junto dos filmes.
-Compilação .NET 10 com Jellyfin.Controller 12.4.0. Testes do núcleo aprovados. Sem teste integral no servidor ou com o filme real.
+Subtitle OCR 12.4.0.4 para Jellyfin Server 12.4.0
+1. Atualiza pelo catálogo do fork e reinicia o Jellyfin.
+2. Em Subtitle OCR, confirma o caminho completo de um único MKV, tal como aparece dentro do contentor.
+3. Para bibliotecas só de leitura escolhe Jellyfin metadata only. Mantém SubRip e a etiqueta OCR.
+4. Usa pt-PT > por > pt-BR. Uma pista sem região conserva por. Deixa a automação desligada durante o teste.
+5. Guarda e executa OCR image-based subtitles uma vez. Confirma o ficheiro em Extracted Subtitles.
+6. Seleciona o SRT externo na televisão. Verifica HEVC (direct) e o indicador HDR10+ na TV.
+7. Depois do teste, para automatizar toda a biblioteca, limpa o caminho e ativa as opções de novos títulos e substituições. Guarda. A fila em memória perde-se ao reiniciar o servidor.

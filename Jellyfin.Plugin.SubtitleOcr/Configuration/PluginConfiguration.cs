@@ -42,13 +42,11 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Output subtitle format: SubRip (.srt) or Advanced SubStation Alpha (.ass).</summary>
     public SubtitleOutputFormat OutputFormat { get; set; } = SubtitleOutputFormat.Srt;
 
-    /// <summary>Skips items whose target SRT file already exists.</summary>
+    /// <summary>Allow replacing files with a nonempty output tag.</summary>
     public bool OverwriteExisting { get; set; } = false;
 
     /// <summary>Tag inserted into generated file names ({base}.{lang}.{tag}.srt), shown as the subtitle title in
-    /// Jellyfin and marking the file as plugin-created. Because output only ever goes to this tagged path, the
-    /// plugin never overwrites or deletes source or hand-made subtitles. Blank reverts to {base}.{lang}.srt and
-    /// gives up that guarantee.</summary>
+    /// Jellyfin. A blank tag disables overwriting.</summary>
     public string SubtitleTitleTag { get; set; } = "OCR";
 
     /// <summary>Placeholder for glyphs with no database match; the first character is used. Avoid "*":
@@ -82,7 +80,19 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Word-space gap as a fraction of subtitle line height, so the threshold scales with resolution.</summary>
     public double SpaceGapFactor { get; set; } = 0.25;
 
-    /// <summary>Only OCR these subtitle languages (ISO 639, e.g. eng, und). Empty extracts every language.</summary>
+    /// <summary>Comma-separated language chains. Empty migrates the original language settings.</summary>
+    public string LanguageRules { get; set; } = string.Empty;
+    public string OutputLocation { get; set; } = "Auto";
+    public bool AutoOnAdd { get; set; }
+    public bool AutoOnReplace { get; set; }
+    public int DelaySeconds { get; set; } = 60;
+    public int AutoConcurrency { get; set; } = 1;
+    public int RetryCount { get; set; } = 2;
+
+    internal string Rules() => string.IsNullOrWhiteSpace(LanguageRules)
+        ? global::SubtitleOcr.Core.Ocr.RegionalLanguage.Migrate(Languages, FallbackToPor, FallbackToBrazil)
+        : LanguageRules;
+
     public string[] Languages { get; set; } = new[] { "pt-PT" };
     public bool FallbackToPor { get; set; } = true;
     public bool FallbackToBrazil { get; set; } = true;
@@ -128,7 +138,7 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Re-download a cached dictionary or fix list older than this many days. 0 never refreshes.</summary>
     public int AssetRefreshDays { get; set; } = 30;
 
-    /// <summary>A stream whose dropped-event ratio exceeds this is discarded entirely (no SRT written; a stale one is deleted), since the track OCR'd too poorly to be useful.</summary>
+    /// <summary>A stream whose dropped-event ratio exceeds this is discarded entirely (no SRT written), since the track OCR'd too poorly to be useful.</summary>
     public double MaxDroppedRatio { get; set; } = 0.25;
 
     /// <summary>A stream whose finished text is more than this fraction placeholders is discarded. Catches the

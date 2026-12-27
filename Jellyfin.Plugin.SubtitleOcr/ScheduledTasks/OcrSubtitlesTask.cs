@@ -72,6 +72,7 @@ public class OcrSubtitlesTask : IScheduledTask
 
         var items = _libraryManager.GetItemList(new InternalItemsQuery
         {
+            Path = string.IsNullOrWhiteSpace(config.OnlyMediaPath) ? null : config.OnlyMediaPath,
             IncludeItemTypes = new[] { BaseItemKind.Movie, BaseItemKind.Episode },
             IsVirtualItem = false,
             Recursive = true,
@@ -93,6 +94,8 @@ public class OcrSubtitlesTask : IScheduledTask
             _logger.LogInformation("Force rescan: probing every file and clearing the flag");
         }
 
+        var selection = string.Join("|", config.Rules(), config.OutputLocation, config.OutputFormat,
+            config.SkipLanguagesWithTextSubtitle, config.SkipForcedOnly, config.SubtitleTitleTag);
         var nowTicks = DateTime.UtcNow.Ticks;
         var windowTicks = config.RescanIntervalDays > 0 ? TimeSpan.FromDays(config.RescanIntervalDays).Ticks : long.MaxValue;
 
@@ -115,6 +118,7 @@ public class OcrSubtitlesTask : IScheduledTask
             var fileTicks = item.DateModified.Ticks;
             if (!force && string.IsNullOrWhiteSpace(config.OnlyMediaPath)
                 && state.TryGetValue(item.Id, out var record)
+                && (!record.HadImageStreams || record.Selection == selection)
                 && record.FileModifiedTicks == fileTicks
                 && nowTicks - record.LastProbedTicks < windowTicks)
             {
@@ -136,6 +140,7 @@ public class OcrSubtitlesTask : IScheduledTask
             "Probing {Count} items ({NoPath} no path, {Skipped} unchanged and cached)",
             candidates.Count, noPath, skippedCached);
 
+        var failed = 0;
         var totalWritten = 0;
         var itemsWithImageStreams = 0;
         var positionedFiles = 0;
@@ -161,6 +166,7 @@ public class OcrSubtitlesTask : IScheduledTask
                     var result = await _pipeline.ProcessAsync(
                         new SubtitleOcrRequest
                         {
+                            InternalDirectory = item.GetInternalMetadataPath(),
                             MediaPath = item.Path,
                             FfprobePath = _mediaEncoder.ProbePath,
                             FfmpegPath = _mediaEncoder.EncoderPath,
@@ -206,6 +212,7 @@ public class OcrSubtitlesTask : IScheduledTask
                     // Record success only; a throw leaves no record so the item is retried next run.
                     state[item.Id] = new ScanRecord
                     {
+                        Selection = selection,
                         FileModifiedTicks = candidates[i].FileModifiedTicks,
                         LastProbedTicks = nowTicks,
                         HadImageStreams = result.ImageStreams.Count > 0,
@@ -236,7 +243,9 @@ public class OcrSubtitlesTask : IScheduledTask
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    _logger.LogError(ex, "OCR failed for {Path}", item.Path);
+                    failed++;
+                    state.Remove(item.Id);
+                    _logger.LogError(ex, "OCR failed for {Path}: {Error}", item.Path, ex.Message);
                 }
 
                 // Bound each item's slice even when it wrote nothing or threw mid-way.
@@ -257,8 +266,8 @@ public class OcrSubtitlesTask : IScheduledTask
         }
 
         _logger.LogInformation(
-            "Subtitle OCR complete: {Written} files written; {WithImages} of {Probed} items had image-based subtitle streams; {Positioned} items had positioned subtitles (would benefit from ASS)",
-            totalWritten, itemsWithImageStreams, candidates.Count, positionedFiles);
+            "Subtitle OCR complete: {Written} files written; {Failed} failed; {WithImages} of {Probed} successful items had image-based subtitle streams; {Positioned} items had positioned subtitles (would benefit from ASS)",
+            totalWritten, failed, itemsWithImageStreams, candidates.Count - failed, positionedFiles);
 
         if (_logger.IsEnabled(LogLevel.Debug))
         {

@@ -9,7 +9,17 @@ public static class RegionalLanguage
     {
         var tag = LanguageCodes.Normalize(language?.Replace('_','-'));
         if (tag is "pob" or "ptbr") tag = "pt-br";
-        if (tag is not ("por" or "pt-pt" or "pt-br" or "por-pt" or "por-br" or "und")) return tag;
+        if (tag is not ("por" or "pt-pt" or "pt-br" or "por-pt" or "por-br" or "und"))
+        {
+            var root = Base(tag);
+            var code = LanguageCodes.ToTwoLetter(root) ?? root;
+            if (!Regex.IsMatch(root, "^[a-z]{2,3}$")) return "und";
+            var parts = tag.Split('-');
+            if (parts.Length == 2 && Regex.IsMatch(parts[1], @"^([a-z]{2}|[0-9]{3})$"))
+                return code + "-" + parts[1];
+            var explicitTag = Regex.Match(title ?? "", $@"(?i)\b(?:{code}|{root})[-_]([a-z]{{2}}|[0-9]{{3}})\b");
+            return explicitTag.Success ? code + "-" + explicitTag.Groups[1].Value.ToLowerInvariant() : root;
+        }
         bool Match(string pattern) => Regex.IsMatch(title ?? "", pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         var pt = tag is "pt-pt" or "por-pt" || Match(@"\b(Portugal|pt[-_ ]pt|European Portuguese|Português Europeu)\b");
         var br = tag is "pt-br" or "por-br" || Match(@"\b(Brasil|Brazil|Brazilian|Brasileir[oa]|pt[-_ ]br|ptbr|pob|br)\b");
@@ -18,29 +28,45 @@ public static class RegionalLanguage
         return pt ? "pt-pt" : "pt-br";
     }
 
-    public static string? Fallback(bool generic, bool brazil, IReadOnlySet<string> allowed,
-        IReadOnlySet<string> covered, IEnumerable<string> candidates)
+
+    public static string Base(string tag) => LanguageCodes.Normalize(tag.Split('-')[0]);
+
+    public static string FileCode(string region, string language)
     {
-        var regions = candidates.ToHashSet(StringComparer.Ordinal);
-        if (!allowed.Contains("pt-pt") || allowed.Contains("por") || allowed.Contains("pt-br")
-            || covered.Contains("pt-pt") || regions.Contains("pt-pt")) return null;
-        if (generic && covered.Contains("por")) return null;
-        if (generic && regions.Contains("por")) return "por";
-        if (brazil && !covered.Contains("pt-br") && regions.Contains("pt-br")) return "pt-br";
-        return null;
+        var parts = region.Split('-');
+        return parts.Length == 2 ? parts[0] + "-" + parts[1].ToUpperInvariant() : language;
     }
 
-    public static string FileCode(string region, string language) => region switch
+    public static string Migrate(string[] languages, bool generic, bool brazil)
     {
-        "pt-pt" => "pt-PT",
-        "pt-br" => "pt-BR",
-        _ => language
-    };
+        if (languages.Length == 0) return "*";
+        return string.Join(", ", languages.Select(x => Resolve(x, null) switch
+        {
+            "pt-pt" => "pt-PT" + (generic ? " > por" : "") + (brazil ? " > pt-BR" : ""),
+            "por" => "pt-*",
+            _ => x
+        }));
+    }
 
-    public static bool Include(string region, IReadOnlySet<string> allowed, IReadOnlySet<string> covered)
+    // Commas separate independent requests. Within each chain, existing text
+    // satisfies a priority just like an image would, without triggering OCR.
+    public static HashSet<string> Select(string rules, IReadOnlySet<string> covered, IEnumerable<string> images)
     {
-        var portuguese = region is "pt-pt" or "pt-br";
-        return (allowed.Count == 0 || allowed.Contains(region) || (portuguese && allowed.Contains("por")))
-            && (region == "und" || !covered.Contains(region));
+        var available = images.ToHashSet(StringComparer.Ordinal);
+        var selected = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var chain in rules.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            foreach (var token in chain.Split('>', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            {
+                bool family = token.EndsWith("-*", StringComparison.Ordinal);
+                var key = Resolve(family ? token[..^2] : token, null);
+                bool Matches(string r) => token == "*" || (family ? Base(r) == key : r == key);
+                var matches = available.Where(Matches).ToArray();
+                foreach (var r in matches)
+                    if (r == "und" || !covered.Contains(r)) selected.Add(r);
+                if (matches.Length > 0 || covered.Any(Matches)) break;
+            }
+        }
+        return selected;
     }
 }

@@ -1,3 +1,5 @@
+using MediaBrowser.Model.Entities;
+using SubtitleOcr.Core.Ocr;
 using System.Collections.Frozen;
 using Jellyfin.Plugin.SubtitleOcr.Configuration;
 using Jellyfin.Plugin.SubtitleOcr.Pipeline;
@@ -89,10 +91,7 @@ public class SubtitleReprocessor
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // The old output is already deleted, so leaving the records would point the log at files that are
-            // gone. Save what survived and let the caller report the failure.
             _logger.LogError(ex, "Failed to reprocess item {Item}", itemId);
-            store.Save(kept);
             throw;
         }
 
@@ -101,7 +100,7 @@ public class SubtitleReprocessor
         return new ReprocessResult(ReprocessOutcome.Processed, written);
     }
 
-    /// <summary>Deletes the item's existing OCR output, re-runs OCR, and adds the fresh output to
+    /// <summary>Re-runs OCR, and adds the fresh output to
     /// <paramref name="updated"/>. The caller holds the run gate and owns the log.</summary>
     public async Task<int> ReOcrAsync(
         Plugin plugin,
@@ -109,24 +108,30 @@ public class SubtitleReprocessor
         BaseItem item,
         List<ExtractionRecord> itemRecords,
         List<ExtractionRecord> updated,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool automatic = false, bool replacement = false)
     {
-        foreach (var record in itemRecords)
+        if (!string.IsNullOrWhiteSpace(config.OnlyMediaPath) && config.OnlyMediaPath != item.Path)
         {
-            if (!string.IsNullOrEmpty(record.SrtPath) && File.Exists(record.SrtPath))
-            {
-                File.Delete(record.SrtPath);
-            }
+            updated.AddRange(itemRecords);
+            return 0;
         }
 
         var protectedWords = config.SpellCheck
             ? MetadataWords.From(item, _libraryManager)
             : FrozenSet<string>.Empty;
 
+        var owned = itemRecords.Select(x => x.SrtPath).ToHashSet(StringComparer.Ordinal);
         var result = await _pipeline.ProcessAsync(
             new SubtitleOcrRequest
             {
                 MediaPath = item.Path!,
+                InternalDirectory = item.GetInternalMetadataPath(),
+                ReprocessPaths = automatic && !replacement ? FrozenSet<string>.Empty : owned,
+                TextSubtitleLanguages = automatic && config.SkipLanguagesWithTextSubtitle
+                    ? item.GetMediaStreams().Where(x => x.Type == MediaStreamType.Subtitle && x.IsTextSubtitleStream
+                        && !(replacement && x.Path != null && owned.Contains(x.Path)))
+                        .Select(x => RegionalLanguage.Resolve(x.Language, x.Title)).ToHashSet(StringComparer.Ordinal)
+                    : FrozenSet<string>.Empty,
                 FfprobePath = _mediaEncoder.ProbePath,
                 FfmpegPath = _mediaEncoder.EncoderPath,
                 TempFolder = plugin.TempFolder,
@@ -137,8 +142,10 @@ public class SubtitleReprocessor
             },
             cancellationToken).ConfigureAwait(false);
 
+        updated.AddRange(itemRecords);
         foreach (var subtitle in result.WrittenSubtitles)
         {
+            updated.RemoveAll(x => x.SrtPath == subtitle.Path);
             updated.Add(new ExtractionRecord
             {
                 ItemId = item.Id,

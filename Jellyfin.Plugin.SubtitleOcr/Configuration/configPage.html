@@ -8,6 +8,53 @@
     <div data-role="content">
         <div class="content-primary">
             <form id="SubtitleOcrConfigForm">
+                <h2>Scope and languages</h2>
+                <div class="inputContainer">
+                    <label for="OnlyMediaPath">Exact media path inside Jellyfin (optional)</label>
+                    <input id="OnlyMediaPath" type="text" is="emby-input" />
+                    <div class="fieldDescription" id="OcrScope" aria-live="polite"></div>
+                </div>
+                <div class="inputContainer">
+                    <label for="LanguageRules">Language priorities</label>
+                    <input id="LanguageRules" type="text" is="emby-input" required maxlength="1024" placeholder="pt-PT > por > pt-BR, en-GB > eng" />
+                    <div class="fieldDescription">Use &gt; for alternatives, highest priority first. Separate independent requests with commas.
+                        For example, <code>fr-CA &gt; fra, es-ES &gt; spa &gt; es-419</code> requests French and Spanish.
+                        <code>por</code> means Portuguese with no region, <code>pt-*</code> includes all variants, <code>und</code> means untagged and <code>*</code> selects all.
+                        Output keeps the selected track’s language.</div>
+                </div>
+                <div class="selectContainer">
+                    <label for="OutputLocation">Save subtitles</label>
+                    <select id="OutputLocation" is="emby-select">
+                        <option value="Auto">Automatic · beside media if writable, otherwise Jellyfin metadata</option>
+                        <option value="Internal">Jellyfin metadata only</option>
+                        <option value="Media">Media folder only</option>
+                    </select>
+                    <div class="fieldDescription">For read-only media choose Jellyfin metadata to avoid a write probe on the media drive.</div>
+                </div>
+                <div class="selectContainer">
+                    <label class="selectLabel" for="OutputFormat">Output format</label>
+                    <select id="OutputFormat" name="OutputFormat" is="emby-select">
+                        <option value="Srt">SubRip (.srt)</option>
+                        <option value="Ass">Advanced SubStation Alpha (.ass)</option>
+                        <option value="Auto">Auto (ASS only when positioned, else SRT)</option>
+                    </select>
+                    <div class="fieldDescription">
+                        SRT is universal; ASS adds font/size control and keeps a subtitle's top or mid-screen
+                        placement (via an alignment bucket). Auto writes ASS per track only when a cue is
+                        positioned away from the bottom, otherwise SRT.
+                    </div>
+                </div>
+
+                <h2>Automatic processing</h2>
+                <label class="checkboxContainer"><input id="AutoOnAdd" type="checkbox" is="emby-checkbox" /><span>Process new movies and episodes</span></label>
+                <label class="checkboxContainer"><input id="AutoOnReplace" type="checkbox" is="emby-checkbox" /><span>Process replacements (path, timestamp or size changed)</span></label>
+                <div class="fieldDescription">Only future library events within the scope above. Jobs in memory are lost at restart. Run the scheduled scan to catch up.</div>
+                <div style="display:flex;flex-wrap:wrap;gap:1em;margin:1em 0">
+                    <label>Wait (seconds)<input id="DelaySeconds" type="number" min="5" max="3600" required is="emby-input" /></label>
+                    <label>Concurrent files<input id="AutoConcurrency" type="number" min="1" max="3" required is="emby-input" /></label>
+                    <label>Retries<input id="RetryCount" type="number" min="0" max="5" required is="emby-input" /></label>
+                </div>
+                <details style="margin:1em 0"><summary style="cursor:pointer;margin-bottom:1em">Recognition, dictionaries and output options</summary>
                 <div class="inputContainer">
                     <label class="inputLabel inputLabelUnfocused" for="NOcrDatabasePath">nOCR database path</label>
                     <input id="NOcrDatabasePath" name="NOcrDatabasePath" type="text" is="emby-input" />
@@ -72,31 +119,6 @@
                 </div>
 
                 <div class="inputContainer">
-                    <label for="OnlyMediaPath">Exact media path inside Jellyfin (empty = all movies and episodes)</label>
-                    <input id="OnlyMediaPath" type="text" is="emby-input" />
-                    <div class="checkboxContainer checkboxContainer-withDescription">
-                        <label class="emby-checkbox-label">
-                            <input id="FallbackToPor" type="checkbox" is="emby-checkbox" />
-                            <span>Fall back to por when pt-PT is missing</span>
-                        </label>
-                        <div class="fieldDescription">Only for pt-PT. Unspecified Portuguese may be Brazilian. Files keep the por tag.</div>
-                    </div>
-                    <div class="checkboxContainer checkboxContainer-withDescription">
-                        <label class="emby-checkbox-label">
-                            <input id="FallbackToBrazil" type="checkbox" is="emby-checkbox" />
-                            <span>Use pt-BR as the last fallback for pt-PT</span>
-                        </label>
-                        <div class="fieldDescription">Prefer pt-PT, then por if enabled, then pt-BR. Brazilian subtitles keep the pt-BR tag.</div>
-                    </div>
-                    <label class="inputLabel inputLabelUnfocused" for="Languages">Only extract these languages</label>
-                    <input id="Languages" name="Languages" type="text" is="emby-input" />
-                    <div class="fieldDescription">
-                        Use pt-PT for Portugal, pt-BR for Brazil, por for all Portuguese. Comma-separated ISO 639 codes (e.g. <code>eng, und</code>). Leave blank to extract every
-                        image-based subtitle language. Use <code>und</code> for untagged tracks.
-                    </div>
-                </div>
-
-                <div class="inputContainer">
                     <label class="inputLabel inputLabelUnfocused" for="SpaceMinGap">Minimum gap for word space (px)</label>
                     <input id="SpaceMinGap" name="SpaceMinGap" type="number" is="emby-input" min="1" max="50" />
                     <div class="fieldDescription">
@@ -128,22 +150,7 @@
                     <label class="inputLabel inputLabelUnfocused" for="MaxDroppedRatio">Max dropped-event ratio before discarding the track</label>
                     <input id="MaxDroppedRatio" name="MaxDroppedRatio" type="number" is="emby-input" min="0" max="1" step="0.05" />
                     <div class="fieldDescription">
-                        If more than this fraction of a track's events are dropped, no SRT is written and any stale
-                        one is deleted. The track OCR'd too poorly (usually a wrong or untrained database).
-                    </div>
-                </div>
-
-                <div class="selectContainer">
-                    <label class="selectLabel" for="OutputFormat">Output format</label>
-                    <select id="OutputFormat" name="OutputFormat" is="emby-select">
-                        <option value="Srt">SubRip (.srt)</option>
-                        <option value="Ass">Advanced SubStation Alpha (.ass)</option>
-                        <option value="Auto">Auto (ASS only when positioned, else SRT)</option>
-                    </select>
-                    <div class="fieldDescription">
-                        SRT is universal; ASS adds font/size control and keeps a subtitle's top or mid-screen
-                        placement (via an alignment bucket). Auto writes ASS per track only when a cue is
-                        positioned away from the bottom, otherwise SRT.
+                        If more than this fraction of a track's events are dropped, the previous file is kept. The track OCR'd too poorly (usually a wrong or untrained database).
                     </div>
                 </div>
 
@@ -152,9 +159,7 @@
                     <input id="SubtitleTitleTag" name="SubtitleTitleTag" type="text" is="emby-input" />
                     <div class="fieldDescription">
                         Inserted into generated file names (<code>{name}.{lang}.{tag}.srt</code>) and shown as the
-                        subtitle title in Jellyfin, marking the file as plugin-created. The plugin only overwrites or
-                        deletes files carrying this tag, so it never touches source or hand-made subtitles. Blank
-                        writes <code>{name}.{lang}.srt</code> and gives up that protection.
+                        subtitle title in Jellyfin, marking the file as plugin-created. Choose a unique tag. Leaving it blank disables overwriting.
                     </div>
                 </div>
 
@@ -211,6 +216,8 @@
                     </div>
                 </div>
 
+                </details>
+                <h2>Scan options</h2>
                 <label class="checkboxContainer">
                     <input id="SkipForcedOnly" name="SkipForcedOnly" type="checkbox" is="emby-checkbox" />
                     <span>Skip forced-only subpictures</span>
@@ -245,6 +252,18 @@
     </div>
 
     <script type="text/javascript">
+        var scope = document.querySelector('#OnlyMediaPath');
+        var priorities = document.querySelector('#LanguageRules');
+        function showScope() {
+            document.querySelector('#OcrScope').textContent = scope.value.trim() ? 'Limited to this file, including automatic processing.' : 'All movies and episodes. Enter a full file path for a single-file test.';
+        }
+        scope.addEventListener('input', showScope);
+        priorities.addEventListener('input', function () {
+            var valid = priorities.value.split(/[,>]/).every(function(x) {
+                return /^(?:\*|[a-z]{2,3}(?:-(?:[a-z]{2}|[0-9]{3}|\*))?)$/i.test(x.trim());
+            });
+            priorities.setCustomValidity(valid ? '' : 'Use ISO codes separated by > or commas, e.g. en-GB > eng, fr-CA > fra');
+        });
         var SubtitleOcrConfig = {
             pluginUniqueId: 'b7a9c2e4-5d31-4f8a-9c06-3e2d1a8b4f70'
         };
@@ -300,10 +319,17 @@
                     document.querySelector('#FoldForeignDiacritics').checked = config.FoldForeignDiacritics;
                     document.querySelector('#AggressiveOcrFixes').checked = config.AggressiveOcrFixes;
                     document.querySelector('#DetectHearingImpaired').checked = config.DetectHearingImpaired;
-                    document.querySelector('#FallbackToBrazil').checked = config.FallbackToBrazil !== false;
-                    document.querySelector('#FallbackToPor').checked = config.FallbackToPor !== false;
-                    document.querySelector('#OnlyMediaPath').value = config.OnlyMediaPath || '';
-                    document.querySelector('#Languages').value = (config.Languages || []).join(', ');
+                    scope.value = config.OnlyMediaPath || '';
+                    showScope();
+                    priorities.value = config.LanguageRules || (config.Languages || []).map(function (x) {
+                        if (/^pt-pt$/i.test(x)) return 'pt-PT' + (config.FallbackToPor !== false ? ' > por' : '') + (config.FallbackToBrazil !== false ? ' > pt-BR' : '');
+                        return /^(pt|por)$/i.test(x) ? 'pt-*' : x;
+                    }).join(', ') || '*';
+                    document.querySelector('#OutputLocation').value = config.OutputLocation || 'Auto';
+                    ['AutoOnAdd','AutoOnReplace'].forEach(function(k) { document.getElementById(k).checked = !!config[k]; });
+                    document.querySelector('#DelaySeconds').value = config.DelaySeconds || 60;
+                    document.querySelector('#AutoConcurrency').value = config.AutoConcurrency || 1;
+                    document.querySelector('#RetryCount').value = config.RetryCount == null ? 2 : config.RetryCount;
                     document.querySelector('#SpaceMinGap').value = config.SpaceMinGap;
                     document.querySelector('#SpaceGapFactor').value = config.SpaceGapFactor;
                     document.querySelector('#MaxWrongPixels').value = config.MaxWrongPixels;
@@ -345,11 +371,11 @@
                     config.FoldForeignDiacritics = document.querySelector('#FoldForeignDiacritics').checked;
                     config.AggressiveOcrFixes = document.querySelector('#AggressiveOcrFixes').checked;
                     config.DetectHearingImpaired = document.querySelector('#DetectHearingImpaired').checked;
-                    config.FallbackToBrazil = document.querySelector('#FallbackToBrazil').checked;
-                    config.FallbackToPor = document.querySelector('#FallbackToPor').checked;
-                    config.OnlyMediaPath = document.querySelector('#OnlyMediaPath').value.trim();
-                    config.Languages = document.querySelector('#Languages').value
-                        .split(',').map(function (s) { return s.trim(); }).filter(function (s) { return s; });
+                    config.OnlyMediaPath = scope.value.trim();
+                    config.LanguageRules = priorities.value.trim();
+                    config.OutputLocation = document.querySelector('#OutputLocation').value;
+                    ['AutoOnAdd','AutoOnReplace'].forEach(function(k) { config[k] = document.getElementById(k).checked; });
+                    ['DelaySeconds','AutoConcurrency','RetryCount'].forEach(function(k) { config[k] = Number(document.getElementById(k).value); });
                     config.SpaceMinGap = parseInt(document.querySelector('#SpaceMinGap').value, 10);
                     config.SpaceGapFactor = parseFloat(document.querySelector('#SpaceGapFactor').value);
                     config.MaxWrongPixels = parseInt(document.querySelector('#MaxWrongPixels').value, 10);

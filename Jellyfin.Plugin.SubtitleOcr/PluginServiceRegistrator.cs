@@ -14,5 +14,6 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 
         // Shared by the reprocess task and the log page's per-item button.
         serviceCollection.AddSingleton<SubtitleReprocessor>();
+        serviceCollection.AddHostedService<AutomaticOcr>();
     }
 }

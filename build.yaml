@@ -1,7 +1,7 @@
 ---
 name: "Subtitle OCR"
 guid: "b7a9c2e4-5d31-4f8a-9c06-3e2d1a8b4f70"
-version: "12.4.0.3"
+version: "12.4.0.4"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 overview: "OCR image-based DVD and Blu-ray subtitles to SRT or ASS"
@@ -11,7 +11,7 @@ description: >
   and no native libraries, using the ffmpeg your server already ships. The .nocr database
   format is interchange-compatible with Subtitle Edit, so databases trained or corrected in
   its GUI drop straight in. A scheduled task scans your Movie and Episode libraries and
-  writes a subtitle file beside each image-based track. OCR text is optionally spell-checked
+  writes a subtitle file beside media or in Jellyfin metadata. OCR text is optionally spell-checked
   with Hunspell and corrected with Subtitle Edit's OCR fix lists, both fetched on demand.
 category: "Subtitles"
 owner: "jolissipo"
@@ -19,4 +19,4 @@ artifacts:
   - "Jellyfin.Plugin.SubtitleOcr.dll"
   - "SubtitleOcr.Core.dll"
   - "WeCantSpell.Hunspell.dll"
-changelog: "Prefer pt-PT, then por, then pt-BR. Keep explicit regional labels."
+changelog: "Read-only libraries, ordered language preferences, automatic OCR and one-pass extraction."
