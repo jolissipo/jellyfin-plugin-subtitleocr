@@ -8,6 +8,14 @@
     "category": "Subtitles",
     "versions": [
       {
+        "version": "12.4.0.2",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/jolissipo/jellyfin-plugin-subtitleocr/main/packages/SubtitleOCR-12.4.0.2.zip",
+        "checksum": "1551a8fff1c551817c50e7f1e9056fee",
+        "timestamp": "2026-12-27T20:38:08Z",
+        "changelog": "Optional por fallback when pt-PT is missing. Separate detected and selected stream counts."
+      },
+      {
         "version": "12.4.0.1",
         "targetAbi": "12.4.0.0",
         "sourceUrl": "https://raw.githubusercontent.com/jolissipo/jellyfin-plugin-subtitleocr/main/packages/SubtitleOCR-12.4.0.1.zip",

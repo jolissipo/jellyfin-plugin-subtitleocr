@@ -132,10 +132,22 @@ public class SubtitleOcrPipeline
             languageCounts[lang] = languageCounts.GetValueOrDefault(lang) + 1;
         }
 
-        streams = streams.FindAll(s => RegionalLanguage.Include(
-            RegionalLanguage.Resolve(s.Language, s.Title), allowedLanguages, coveredLanguages));
+        var fallback = RegionalLanguage.UseFallback(config.FallbackToPor, allowedLanguages,
+            coveredLanguages, streams.Select(s => RegionalLanguage.Resolve(s.Language, s.Title)));
+        streams = streams.FindAll(s =>
+        {
+            var key = RegionalLanguage.Resolve(s.Language, s.Title);
+            if (fallback && key == "por")
+            {
+                _logger.LogInformation("pt-PT fallback to por: stream {Index} of {Path}", s.StreamIndex, mediaPath);
+                return true;
+            }
+            return RegionalLanguage.Include(key, allowedLanguages, coveredLanguages);
+        });
+        _logger.LogInformation("Image subtitles: {Found} detected, {Selected} selected for {Path}",
+            header.Streams.Count, streams.Count, mediaPath);
         if (streams.Count == 0)
-            return new SubtitleOcrResult(Array.Empty<WrittenSubtitle>(), streams);
+            return new SubtitleOcrResult(Array.Empty<WrittenSubtitle>(), header.Streams);
 
         // One pass over the container for every stream at once, rather than a full demux per stream.
         using var extraction = await SubtitleStreamExtractor.ExtractAsync(
@@ -411,7 +423,7 @@ public class SubtitleOcrPipeline
         }).ConfigureAwait(false);
 
         progress?.Report(1.0);
-        return new SubtitleOcrResult(writtenSubtitles, streams) { PositionedSubtitles = positioned };
+        return new SubtitleOcrResult(writtenSubtitles, header.Streams) { PositionedSubtitles = positioned };
     }
 
     /// <summary>Loads and caches the Hunspell corrector for a language from a drop-in {language}.dic, downloading

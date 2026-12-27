@@ -11,10 +11,17 @@ public static class RegionalLanguage
         if (tag is not ("por" or "pt-pt" or "pt-br" or "por-pt" or "por-br" or "und")) return tag;
         bool Match(string pattern) => Regex.IsMatch(title ?? "", pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         var pt = tag is "pt-pt" or "por-pt" || Match(@"\b(Portugal|pt[-_ ]pt|European Portuguese|Português Europeu)\b");
-        var br = tag is "pt-br" or "por-br" || Match(@"\b(Brasil|Brazil|Brazilian|Brasileiro|pt[-_ ]br|ptbr)\b");
-        if (pt == br) return tag == "und" ? "und" : "por";
+        var br = tag is "pt-br" or "por-br" || Match(@"\b(Brasil|Brazil|Brazilian|Brasileir[oa]|pt[-_ ]br|ptbr|pob|br)\b");
+        if (pt && br) return "und";
+        if (!pt && !br) return tag == "und" ? "und" : "por";
         return pt ? "pt-pt" : "pt-br";
     }
+
+    public static bool UseFallback(bool enabled, IReadOnlySet<string> allowed,
+        IReadOnlySet<string> covered, IEnumerable<string> regions)
+        => enabled && allowed.Contains("pt-pt") && !allowed.Contains("por")
+            && !covered.Contains("pt-pt") && !covered.Contains("por")
+            && !regions.Contains("pt-pt");
 
     public static bool Include(string region, IReadOnlySet<string> allowed, IReadOnlySet<string> covered)
     {

@@ -9,7 +9,7 @@
     <RootNamespace>Jellyfin.Plugin.SubtitleOcr</RootNamespace>
     <!-- Plugin version flows from build.yaml via the CI -p:Version; default keeps local builds versioned.
          AssemblyVersion/FileVersion derive from Version, so both track the single source. -->
-    <Version Condition="'$(Version)' == ''">12.4.0.1</Version>
+    <Version Condition="'$(Version)' == ''">12.4.0.2</Version>
     <!-- Jellyfin ABI flows from the CI -p:JellyfinVersion (matrix row); default pairs with TargetFramework above.
          Build against the oldest server of the target ABI: the referenced assembly version is the minimum a
          server must have, so a later one here fails to load on everything below it. -->
